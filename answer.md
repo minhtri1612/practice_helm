@@ -21,3 +21,16 @@ helm-chart-demo-minhtri
 └── values.yaml
 
 4 directories, 11 files
+```
+
+
+## b. Package the chart with version 1.1.0
+```bash
+~/practice_helm$ helm lint helm-chart-demo-minhtri
+==> Linting helm-chart-demo-minhtri
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+~/practice_helm$ helm package helm-chart-demo-minhtri --version 1.1.0
+Successfully packaged chart and saved it to: /home/minhtri/practice_helm/helm-chart-demo-minhtri-1.1.0.tgz
+```
