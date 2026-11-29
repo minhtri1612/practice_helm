@@ -161,3 +161,14 @@ tolerations: []
 affinity: {}
 
 containerPort: 80
+
+prometheus:
+  enabled: false          # disabled by default
+  server:
+    replicaCount: 1       # number of Prometheus server pods
+    persistentVolume:
+      enabled: false      # simpler on minikube; needed for replicaCount > 1
+
+tomcat:
+  enabled: false          # disabled by default
+  replicaCount: 1         # number of Tomcat pods

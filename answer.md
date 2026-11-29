@@ -344,6 +344,8 @@ Use --debug flag to render out invalid YAML
 
 
 ### f.3 Package 2.1.0 and upgrade
+```yaml
+
 ~/practice_helm$ helm package helm-chart-demo-minhtri --version 2.1.0
 Successfully packaged chart and saved it to: /home/minhtri/practice_helm/helm-chart-demo-minhtri-2.1.0.tgz
 ~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-2.1.0.tgz --set service.port=443
@@ -372,3 +374,88 @@ REVISION        UPDATED                         STATUS          CHART           
 3               Sun Nov 29 19:05:30 2026        superseded      helm-chart-demo-minhtri-1.1.0   1.16.0          Upgrade complete
 4               Sun Nov 29 19:40:17 2026        deployed        helm-chart-demo-minhtri-2.1.0   1.16.0          Upgrade complete
 ~/practice_helm$ 
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## g. Add Prometheus and Tomcat as sub-charts (disabled by default)
+
+
+
+```yaml
+~/practice_helm$ helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+"prometheus-community" has been added to your repositories
+~/practice_helm$ helm repo update
+Hang tight while we grab the latest from your chart repositories...
+...Successfully got an update from the "prometheus-community" chart repository
+Update Complete. ⎈Happy Helming!⎈
+~/practice_helm$ helm show chart prometheus-community/prometheus | grep '^version'
+version: 31.0.0
+~/practice_helm$ helm show chart oci://registry-1.docker.io/bitnamicharts/tomcat | grep '^version'
+    
+Pulled: registry-1.docker.io/bitnamicharts/tomcat:13.6.44
+Digest: sha256:b300b56ce346eb8285b10596a1bc3d0e99cb872ab6eccf785e6c85dc21ef8fe6
+version: 13.6.44
+~/practice_helm$ 
+~/practice_helm$ helm dependency update helm-chart-demo-minhtri   # downloads .tgz files into charts/
+Hang tight while we grab the latest from your chart repositories...
+...Successfully got an update from the "prometheus-community" chart repository
+Update Complete. ⎈Happy Helming!⎈
+Saving 2 charts
+Downloading prometheus from repo https://prometheus-community.github.io/helm-charts
+Downloading tomcat from repo oci://registry-1.docker.io/bitnamicharts
+Pulled: registry-1.docker.io/bitnamicharts/tomcat:13.6.44
+Digest: sha256:b300b56ce346eb8285b10596a1bc3d0e99cb872ab6eccf785e6c85dc21ef8fe6
+Deleting outdated charts
+~/practice_helm$ helm lint helm-chart-demo-minhtri
+==> Linting helm-chart-demo-minhtri
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+~/practice_helm$ helm package helm-chart-demo-minhtri --version 3.1.0
+Successfully packaged chart and saved it to: /home/minhtri/practice_helm/helm-chart-demo-minhtri-3.1.0.tgz
+~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-3.1.0.tgz --set service.port=443
+Release "demo-minhtri" has been upgraded. Happy Helming!
+NAME: demo-minhtri
+LAST DEPLOYED: Sun Nov 29 19:59:59 2026
+NAMESPACE: default
+STATUS: deployed
+REVISION: 5
+NOTES:
+1. Get the application URL by running these commands:
+  export POD_NAME=$(kubectl get pods --namespace default -l "app.kubernetes.io/name=helm-chart-demo-minhtri,app.kubernetes.io/instance=demo-minhtri" -o jsonpath="{.items[0].metadata.name}")
+  export CONTAINER_PORT=$(kubectl get pod --namespace default $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
+  echo "Visit http://127.0.0.1:8080 to use your application"
+  kubectl --namespace default port-forward $POD_NAME 8080:$CONTAINER_PORT
+~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-3.1.0.tgz \
+  --set service.port=443 \
+  --set prometheus.enabled=true \
+  --set prometheus.server.replicaCount=1 \
+  --set tomcat.enabled=true \
+  --set tomcat.replicaCount=2
+Error: UPGRADE FAILED: execution error at (helm-chart-demo-minhtri/charts/tomcat/templates/secrets.yaml:19:22): 
+PASSWORDS ERROR: You must provide your current passwords when upgrading the release.
+                 Note that even after reinstallation, old credentials may be needed as they may be kept in persistent volume claims.
+                 Further information can be obtained at https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues/#credential-errors-while-upgrading-chart-releases
+
+    'tomcatPassword' must not be empty, please add '--set tomcatPassword=$TOMCAT_PASSWORD' to the command. To get the current value:
+
+        export TOMCAT_PASSWORD=$(kubectl get secret --namespace "default" demo-minhtri-tomcat -o jsonpath="{.data.tomcat-password}" | base64 -d)
+
+~/practice_helm$ kubectl get pods
+NAME                                                  READY   STATUS    RESTARTS   AGE
+demo-minhtri-helm-chart-demo-minhtri-7c8c8bdb-vhj5b   1/1     Running   0          12s
+demo-minhtri-helm-chart-demo-minhtri-7c8c8bdb-xth4h   1/1     Running   0          12s
+```
