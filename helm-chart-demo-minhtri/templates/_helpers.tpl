@@ -60,3 +60,28 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Decide replicas from service.port:
+  80-90   -> 1 pod
+  443-445 -> 2 pods
+  else    -> fail and stop the deployment
+Also fail if the port is a float (e.g. 443.5) or not a number.
+*/}}
+{{- define "helm-chart-demo-minhtri.replicasByPort" -}}
+{{- $raw := .Values.service.port -}}
+{{- if not (or (kindIs "int" $raw) (kindIs "int64" $raw) (kindIs "float64" $raw)) -}}
+{{- fail (printf "ERROR: service.port=%v is not an integer number. Deployment aborted." $raw) -}}
+{{- end -}}
+{{- if ne (float64 $raw) (float64 (int64 $raw)) -}}
+{{- fail (printf "ERROR: service.port=%v is a float value. Port must be an integer. Deployment aborted." $raw) -}}
+{{- end -}}
+{{- $port := int $raw -}}
+{{- if and (ge $port 80) (le $port 90) -}}
+1
+{{- else if and (ge $port 443) (le $port 445) -}}
+2
+{{- else -}}
+{{- fail (printf "ERROR: service.port=%d is invalid. Allowed ranges: 80-90 (1 pod) or 443-445 (2 pods). Deployment aborted." $port) -}}
+{{- end -}}
+{{- end -}}

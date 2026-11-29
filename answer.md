@@ -249,3 +249,126 @@ Commercial support is available at
 </html>
 ~/practice_helm$ 
 ```
+
+### f.1 Add the function to `templates/_helpers.tpl`
+ 
+```yaml
+{{/*
+Decide replicas from service.port:
+  80-90   -> 1 pod
+  443-445 -> 2 pods
+  else    -> fail and stop the deployment
+Also fail if the port is a float (e.g. 443.5) or not a number.
+*/}}
+{{- define "helm-chart-demo-minhtri.replicasByPort" -}}
+{{- $raw := .Values.service.port -}}
+{{- if not (or (kindIs "int" $raw) (kindIs "int64" $raw) (kindIs "float64" $raw)) -}}
+{{- fail (printf "ERROR: service.port=%v is not an integer number. Deployment aborted." $raw) -}}
+{{- end -}}
+{{- if ne (float64 $raw) (float64 (int64 $raw)) -}}
+{{- fail (printf "ERROR: service.port=%v is a float value. Port must be an integer. Deployment aborted." $raw) -}}
+{{- end -}}
+{{- $port := int $raw -}}
+{{- if and (ge $port 80) (le $port 90) -}}
+1
+{{- else if and (ge $port 443) (le $port 445) -}}
+2
+{{- else -}}
+{{- fail (printf "ERROR: service.port=%d is invalid. Allowed ranges: 80-90 (1 pod) or 443-445 (2 pods). Deployment aborted." $port) -}}
+{{- end -}}
+{{- end -}}
+```
+
+
+### f.2 Use the function in `templates/deployment.yaml`
+ 
+Replace
+ 
+```yaml
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+```
+ 
+with
+ 
+```yaml
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ include "helm-chart-demo-minhtri.replicasByPort" . }}
+  {{- end }}
+```
+ 
+Then decouple the container port from the service port, so nginx (port 80) stays reachable when the service uses 443:
+ 
+```yaml
+# templates/deployment.yaml (inside the container's ports section)
+            - name: http
+              containerPort: {{ .Values.containerPort }}
+              protocol: TCP
+```
+ 
+```yaml
+# values.yaml
+containerPort: 80
+```
+
+
+
+```yaml
+~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-2.1.0.tgz \
+  --set service.port=8080
+Error: non-absolute URLs should be in form of repo_name/path_to_chart, got: helm-chart-demo-minhtri-2.1.0.tgz
+~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-2.1.0.tgz   --set service.port=443.4
+Error: non-absolute URLs should be in form of repo_name/path_to_chart, got: helm-chart-demo-minhtri-2.1.0.tgz
+```
+
+```yaml
+~/practice_helm$ cd ~/practice_helm/helm-chart-demo-minhtri
+~/practice_helm/helm-chart-demo-minhtri$ helm template t . --set service.port=80    | grep replicas   
+  replicas: 1
+~/practice_helm/helm-chart-demo-minhtri$ helm template t . --set service.port=443   | grep replicas  
+  replicas: 2
+^Cnhtri@DESKTOP-61B223D:~/practice_helm/helm-chart-demo-minhtri$ 
+~/practice_helm/helm-chart-demo-minhtri$ ^C
+~/practice_helm/helm-chart-demo-minhtri$ ^C
+~/practice_helm/helm-chart-demo-minhtri$ helm template t . --set service.port=8080                    # ERROR: ... invalid
+Error: execution error at (helm-chart-demo-minhtri/templates/deployment.yaml:9:15): ERROR: service.port=8080 is invalid. Allowed ranges: 80-90 (1 pod) or 443-445 (2 pods). Deployment aborted.
+
+Use --debug flag to render out invalid YAML
+~/practice_helm/helm-chart-demo-minhtri$ helm template t . --set service.port=443.5                   # ERROR: ... not an integer
+Error: execution error at (helm-chart-demo-minhtri/templates/deployment.yaml:9:15): ERROR: service.port=443.5 is not an integer number. Deployment aborted.
+
+Use --debug flag to render out invalid YAML
+~/practice_helm/helm-chart-demo-minhtri$ 
+```
+
+
+### f.3 Package 2.1.0 and upgrade
+~/practice_helm$ helm package helm-chart-demo-minhtri --version 2.1.0
+Successfully packaged chart and saved it to: /home/minhtri/practice_helm/helm-chart-demo-minhtri-2.1.0.tgz
+~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-2.1.0.tgz --set service.port=443
+Release "demo-minhtri" has been upgraded. Happy Helming!
+NAME: demo-minhtri
+LAST DEPLOYED: Sun Nov 29 19:40:17 2026
+NAMESPACE: default
+STATUS: deployed
+REVISION: 4
+NOTES:
+1. Get the application URL by running these commands:
+  export POD_NAME=$(kubectl get pods --namespace default -l "app.kubernetes.io/name=helm-chart-demo-minhtri,app.kubernetes.io/instance=demo-minhtri" -o jsonpath="{.items[0].metadata.name}")
+  export CONTAINER_PORT=$(kubectl get pod --namespace default $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
+  echo "Visit http://127.0.0.1:8080 to use your application"
+  kubectl --namespace default port-forward $POD_NAME 8080:$CONTAINER_PORT
+~/practice_helm$ kubectl get pods
+NAME                                                    READY   STATUS    RESTARTS   AGE
+demo-minhtri-helm-chart-demo-minhtri-6c78c664c9-gf7lh   1/1     Running   0          6s
+demo-minhtri-helm-chart-demo-minhtri-6c78c664c9-m9k5g   1/1     Running   0          6s
+~/practice_helm$ helm upgrade demo-minhtri helm-chart-demo-minhtri-2.1.0.tgz --set service.port=8080
+Error: UPGRADE FAILED: execution error at (helm-chart-demo-minhtri/templates/deployment.yaml:9:15): ERROR: service.port=8080 is invalid. Allowed ranges: 80-90 (1 pod) or 443-445 (2 pods). Deployment aborted.
+~/practice_helm$ helm history demo-minhtri
+REVISION        UPDATED                         STATUS          CHART                           APP VERSION     DESCRIPTION     
+1               Sun Nov 29 15:17:53 2026        superseded      helm-chart-demo-minhtri-1.1.0   1.16.0          Install complete
+2               Sun Nov 29 19:01:42 2026        superseded      helm-chart-demo-minhtri-1.1.0   1.16.0          Upgrade complete
+3               Sun Nov 29 19:05:30 2026        superseded      helm-chart-demo-minhtri-1.1.0   1.16.0          Upgrade complete
+4               Sun Nov 29 19:40:17 2026        deployed        helm-chart-demo-minhtri-2.1.0   1.16.0          Upgrade complete
+~/practice_helm$ 
